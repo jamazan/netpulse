@@ -147,6 +147,7 @@ if isinstance(_kh, dict):
 
 # ---- Device overrides ----
 NO_PING_MACS = {m.lower() for m in _list("no_ping_macs", "NO_PING_MACS")}
+MOBILE_MACS = {m.lower() for m in _list("mobile_macs", "MOBILE_MACS")}
 
 # Generic IEEE-private / newer OUIs + user overrides
 OUI_VENDORS = {

@@ -257,12 +257,12 @@ def attach(rows):
             an += detect(base.get(mac, {}), rec.get(mac, {}), is_iot=is_iot)
         rm = roam.get(mac)
         h["roam"] = rm
-        if rm and r["online"] and h.get("always_on") and band_of(r.get("conn")) != "wired":
-            if rm["node_changes_24h"] >= ROAM_NODE_MAX:
+        if rm and r["online"] and band_of(r.get("conn")) != "wired":
+            if (not r.get("mobile")) and h.get("always_on") and rm["node_changes_24h"] >= ROAM_NODE_MAX:
                 an.append(("roaming", f"switched mesh nodes {rm['node_changes_24h']} times in 24h"))
-            if rm["band_changes_24h"] >= ROAM_BAND_MAX and r.get("network") not in BAND_LOCKED_NETWORKS:
+            if (h.get("always_on") or r.get("mobile")) and rm["band_changes_24h"] >= ROAM_BAND_MAX and r.get("network") not in BAND_LOCKED_NETWORKS:
                 an.append(("band", f"changed Wi-Fi band {rm['band_changes_24h']} times in 24h"))
-            if rm["downgraded_24ghz"] and r.get("network") not in BAND_LOCKED_NETWORKS:
+            if (h.get("always_on") or r.get("mobile")) and rm["downgraded_24ghz"] and r.get("network") not in BAND_LOCKED_NETWORKS:
                 an.append(("downgrade", "stuck on 2.4 GHz for 6h+ although it has used 5/6 GHz"))
         h["anomalies"] = [{"kind": k, "msg": m} for k, m in an]
         b = base.get(mac, {})

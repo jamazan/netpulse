@@ -54,6 +54,12 @@ try:
 except sqlite3.OperationalError:
     pass
 
+try:
+    db.execute("ALTER TABLE devices ADD COLUMN mobile INTEGER")
+    db.commit()
+except sqlite3.OperationalError:
+    pass
+
 db.execute("CREATE TABLE IF NOT EXISTS cleared(mac TEXT PRIMARY KEY, ts REAL)")  # MACs the user cleared: skipped while offline, forgotten once they connect again
 db.commit()
 
@@ -64,6 +70,7 @@ pathmon.init(db, lock)
 
 status = {"last_scan": None, "scan_error": None, "last_deco": None, "deco_error": None, "last_opnsense": None, "opnsense_error": None}
 dhcp_names = {}               # live MAC -> OPNsense Kea reservation description / hostname
+MOBILE_NAME_RE = re.compile(r"(?:iphone|ipad|tablet|watch|laptop|macbook|pixel|galaxy|airpods|kindle|s2[0-9]u|s2[0-9]\b|phone)", re.I)
 OUI_VENDORS = config.OUI_VENDORS
 MAC_VENDORS = config.MAC_VENDORS
 _EXTRA_GET = {}
@@ -443,6 +450,16 @@ def devices_view():
         if not online and r["last_seen"] and now - r["last_seen"] > 7 * 86400:
             f.append("stale")
         r["flags"] = f
+        if r["kind"] == "deco":
+            r["mobile"], r["mobile_source"] = False, "fixed"
+        elif r.get("mobile") is not None:
+            r["mobile"], r["mobile_source"] = bool(r["mobile"]), "manual"
+        elif r["mac"] in config.MOBILE_MACS:
+            r["mobile"], r["mobile_source"] = True, "config"
+        else:
+            txt = " ".join(str(x or "") for x in (r.get("label"), r.get("display"), r.get("name"), r.get("dhcp_name")))
+            auto_m = bool(MOBILE_NAME_RE.search(txt))
+            r["mobile"], r["mobile_source"] = auto_m, ("auto" if auto_m else "default")
         r["backhaul"] = None
         b = bh_now.get(r["mac"]) if r["kind"] == "deco" else None
         if b and r["in_deco"]:
@@ -593,7 +610,17 @@ class H(BaseHTTPRequestHandler):
             d = json.loads(self.rfile.read(n) or b"{}")
         except Exception:
             return self.send(400, {"error": "bad json"})
-        if p == "/api/label":
+        if p == "/api/mobile":
+            mac = norm_mac(d.get("mac", ""))
+            if not mac:
+                return self.send(400, {"error": "bad mac"})
+            val = d.get("mobile")
+            db_val = None if val is None else (1 if val else 0)
+            with lock:
+                db.execute("UPDATE devices SET mobile=? WHERE mac=?", (db_val, mac))
+                db.commit()
+            self.send(200, {"ok": True})
+        elif p == "/api/label":
             mac = norm_mac(d.get("mac", ""))
             if not mac:
                 return self.send(400, {"error": "bad mac"})

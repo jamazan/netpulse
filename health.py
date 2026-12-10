@@ -265,7 +265,7 @@ def attach(rows):
         s = sm.get(mac)
         rtt24, rttmax24, loss24, nrtt = (s if s else (None, None, None, 0))
         icmp = (h.get("icmp_ok") or 0) >= 3 and mac not in NO_PING_MACS
-        always_on = bool(tracked_days and tracked_days >= ALWAYS_ON_DAYS and u7 is not None and u7 >= ALWAYS_ON_UPTIME)
+        always_on = (not r.get("mobile")) and bool(tracked_days and tracked_days >= ALWAYS_ON_DAYS and u7 is not None and u7 >= ALWAYS_ON_UPTIME)
         m = {"tracked_days": tracked_days, "uptime_24h": u24, "uptime_7d": u7, "flaps_24h": flaps,
              "state_since": since, "offline_for": offline_for, "always_on": always_on, "icmp": icmp,
              "rtt": h.get("last_rtt"), "rtt_24h": rtt24, "rtt_max_24h": rttmax24, "loss_24h": loss24,

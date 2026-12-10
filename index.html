@@ -1548,6 +1548,16 @@ function detailView(D){
  add('Health',h.score==null?'learning':`${h.score} (${h.label})`);
  add('Address',`${d.ip||'—'} · ${d.mac||''}`);
  add('Connection',[d.node,d.conn].filter(Boolean).join(' · ')||'—');
+ if(d.kind!='deco'){
+  const mdd=el('dd');
+  const isM=!!d.mobile;
+  mdd.append(el('span','tag '+(isM?'ok':''),isM?'Mobile':'Stationary'),el('span','sub',isM?' Roaming & away-from-home allowed ':' Roaming & offline scored '));
+  const mb=el('button','trbtn',isM?'Set Stationary':'Mark Mobile');
+  mb.style.marginLeft='6px';
+  mb.onclick=async()=>{mb.disabled=true;await post('api/mobile',{mac:d.mac,mobile:!isM});await load();openDetail(d.mac)};
+  mdd.append(mb);
+  dl.append(el('dt','','Mobility'),mdd);
+ }
  add('Uptime 24 h / 7 d',`${pc(h.uptime_24h)} / ${pc(h.uptime_7d)}`);
  const N=D.baseline_now||{};add('Latency baseline',N.rtt?`${N.rtt.med.toFixed(1)} ms median, p95 ${N.rtt.p95.toFixed(1)} ms${tods(N.rtt)} (${N.rtt.n} samples)`:'still learning (needs about 24 h of samples)');
  add('Traffic baseline',N.tp?`${N.tp.med.toFixed(0)} KB/s median, p99 ${N.tp.p99.toFixed(0)} KB/s${tods(N.tp)}`:'still learning');

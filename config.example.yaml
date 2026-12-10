@@ -30,6 +30,10 @@ known_hops:
 # (e.g., corporate laptops on isolated guest Wi-Fi or devices that drop ICMP)
 no_ping_macs: []
 
+# Optional: MACs to explicitly treat as mobile/portable (roaming & away-from-home
+# won't penalize health scores; phones/watches/tablets/laptops are also auto-detected)
+mobile_macs: []
+
 # Optional: extra OUI (first 3 octets) or per-MAC vendor overrides
 oui_vendors: {}
 mac_vendors: {}
