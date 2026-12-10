@@ -1,0 +1,67 @@
+# Copy to config/config.yaml and customize for your network.
+# Everything here is optional — NetPulse auto-detects your LAN subnet and agent IP
+# from SCAN_IFACE if omitted.
+
+app_name: NetPulse
+site_name: Home LAN
+
+# Built-in UI themes: "slate" (clean dark NOC) or "lcars" (Star Trek LCARS dark glass)
+theme: slate
+
+# Optional: override auto-detected local agent IP (shown as source in Path Monitor)
+# agent_ip: 192.168.1.10
+
+# Optional: local LAN subnets (CIDRs) used for L7 flow attribution & Top Talkers.
+# If omitted, auto-detected from SCAN_IFACE.
+lan_subnets:
+  - 192.168.1.0/24
+
+# Optional: infrastructure IPs (routers, DNS servers) excluded from noisy host alerts
+infra_ips:
+  - 192.168.1.1
+
+# Optional: friendly labels for local/ISP hops in Path Trace & Path Monitor
+known_hops:
+  192.168.1.1:
+    label: Router / Firewall
+    role: LAN / Gateway
+
+# Optional: MACs whose ICMP ping loss should not lower health scores
+# (e.g., corporate laptops on isolated guest Wi-Fi or devices that drop ICMP)
+no_ping_macs: []
+
+# Optional: extra OUI (first 3 octets) or per-MAC vendor overrides
+oui_vendors: {}
+mac_vendors: {}
+
+# Optional: default scheduled targets seeded on first launch of Path Monitor
+path_targets:
+  - name: Cloudflare DNS
+    target: 1.1.1.1
+    port: 443
+  - name: Google DNS
+    target: 8.8.8.8
+    port: 443
+  - name: Zoom
+    target: zoom.us
+    port: 443
+  - name: Microsoft 365
+    target: outlook.office365.com
+    port: 443
+
+# Optional: pluggable alert notifiers (can also be configured via .env)
+# Supported types: homeassistant, ntfy, discord, slack, pushover, webhook
+notifiers: []
+#  - type: ntfy
+#    url: https://ntfy.sh/my-netpulse-alerts
+#  - type: discord
+#    url: https://discord.com/api/webhooks/...
+#  - type: slack
+#    url: https://hooks.slack.com/services/...
+#  - type: webhook
+#    url: https://example.com/hook
+
+# Optional: extra links added to the Tools menu
+custom_links: []
+#  - label: Firewall UI
+#    url: https://192.168.1.1

@@ -1,0 +1,14 @@
+# Personal secrets, local overlay config, runtime data, and backups
+.env
+config/config.yaml
+config/config.yml
+config/config.json
+config/custom.css
+config/plugins/
+data/
+__pycache__/
+*.pyc
+*.bak*
+*.review-bak
+.DS_Store
+compose.yaml

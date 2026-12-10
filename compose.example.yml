@@ -1,0 +1,20 @@
+services:
+  netpulse:
+    build: .
+    container_name: netpulse
+    network_mode: host        # required for L2 ARP discovery on the LAN
+    cap_add: [NET_RAW, NET_ADMIN]
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      PORT: "8780"
+      SCAN_IFACE: eth0        # change to match your host NIC (e.g. enp2s0, ens18)
+      TZ: America/New_York
+      SCAN_INTERVAL: "300"
+      PATHMON_INTERVAL: "300"
+      DB_PATH: /data/inventory.db
+      ALERTS_ENABLED: "true"
+      ALERT_RANDOM_NEW: "false"
+    volumes:
+      - ./data:/data
+      - ./config:/config:ro
