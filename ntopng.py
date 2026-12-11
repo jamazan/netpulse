@@ -19,9 +19,13 @@ NTOPNG_INTERVAL = int(os.environ.get("NTOPNG_INTERVAL", "60"))
 DEVICE_CACHE_TTL = 30
 
 # Tunable thresholds (overridable via env vars)
-TCP_ISSUE_WARN_PCT = float(os.environ.get("NTOP_TCP_WARN_PCT", "4.0"))
-TCP_ISSUE_PUSH_PCT = float(os.environ.get("NTOP_TCP_PUSH_PCT", "8.0"))
+TCP_ISSUE_WARN_PCT = float(os.environ.get("NTOP_TCP_WARN_PCT", "2.0"))
+TCP_ISSUE_PUSH_PCT = float(os.environ.get("NTOP_TCP_PUSH_PCT", "5.0"))
 TCP_MIN_PKTS = int(os.environ.get("NTOP_TCP_MIN_PKTS", "3000"))
+TCP_MIN_LOST = int(os.environ.get("NTOP_TCP_MIN_LOST", "30"))
+# ntopng 7.0.d20260922 miscounts 0-byte pure ACKs on long-lived push streams as TCP retransmissions;
+# alert on actual TCP sequence-gap loss by default unless NTOP_TCP_INCLUDE_RETRANS=true.
+TCP_INCLUDE_RETRANS = os.environ.get("NTOP_TCP_INCLUDE_RETRANS", "false").strip().lower() in ("1", "true", "yes")
 UNREACH_MIN = int(os.environ.get("NTOP_UNREACH_MIN", "15"))
 DNS_ERR_MIN = int(os.environ.get("NTOP_DNS_ERR_MIN", "15"))
 HTTP_5XX_MIN = int(os.environ.get("NTOP_HTTP_5XX_MIN", "5"))
@@ -267,8 +271,8 @@ def _compute_tcp_health(retrans, lost, ooo, total_pkts):
     denom = max(int(total_pkts or 0), 1)
     r_pct = round((int(retrans or 0) / denom) * 100.0, 2) if total_pkts else 0.0
     l_pct = round((int(lost or 0) / denom) * 100.0, 2) if total_pkts else 0.0
-    bad_pct = round(r_pct + l_pct, 2)
-    status = "ok" if bad_pct < 1.5 else ("warn" if bad_pct < 4.0 else "bad")
+    bad_pct = round(r_pct + l_pct, 2) if TCP_INCLUDE_RETRANS else l_pct
+    status = "ok" if bad_pct < 1.0 else ("warn" if bad_pct < 3.0 else "bad")
     return {
         "packets_total": int(total_pkts or 0),
         "retransmissions": int(retrans or 0),
@@ -557,17 +561,24 @@ def _evaluate_findings(now, flows, alerts, hosts_by_ip, host_deep, rows):
                 _prev_host[cip] = (now, pkts, retrans, lost, dns_err, http_5xx, unreach, retrans_rcvd)
                 dpkts, dretrans, dlost, ddns, d5xx, dunreach, dretrans_rcvd = 0, 0, 0, 0, 0, 0, 0
 
-            # Rule 4: High TCP retrans + loss (require real bidirectional TCP volume and ignore outbound-only blocked SYN retries)
+            # Rule 4: High TCP packet loss (uses sequence-gap loss by default because ntopng 7.0 miscounts 0-byte pure ACKs as retrans)
             has_bidir_tcp = (hd.get("bytes_rcvd", 0) >= 500000) and ((retrans_rcvd + lost) > 0)
             eval_pct, eval_r, eval_l, eval_scope = None, 0, 0, ""
             if has_bidir_tcp and dpkts >= TCP_MIN_PKTS:
-                # Ignore outbound-only SYN-retry bursts (e.g. blocked telemetry/ad endpoints)
-                if (dretrans_rcvd + dlost) >= 25 or dretrans <= 4 * (dretrans_rcvd + dlost):
-                    eval_pct = round(((dretrans + dlost) / dpkts) * 100.0, 2)
+                if TCP_INCLUDE_RETRANS:
+                    if (dretrans_rcvd + dlost) >= 25 or dretrans <= 4 * (dretrans_rcvd + dlost):
+                        eval_pct = round(((dretrans + dlost) / dpkts) * 100.0, 2)
+                        eval_r, eval_l, eval_scope = dretrans, dlost, "5m"
+                elif dlost >= TCP_MIN_LOST:
+                    eval_pct = round((dlost / dpkts) * 100.0, 2)
                     eval_r, eval_l, eval_scope = dretrans, dlost, "5m"
             elif has_bidir_tcp and pkts >= max(TCP_MIN_PKTS * 4, 12000) and hd.get("active_flows", 0) > 0:
-                if (retrans_rcvd + lost) >= 50 and retrans_sent <= 4 * (retrans_rcvd + lost):
-                    eval_pct = float(tcp.get("issue_pct") or 0.0)
+                if TCP_INCLUDE_RETRANS:
+                    if (retrans_rcvd + lost) >= 50 and retrans_sent <= 4 * (retrans_rcvd + lost):
+                        eval_pct = float(tcp.get("issue_pct") or 0.0)
+                        eval_r, eval_l, eval_scope = retrans, lost, "session"
+                elif lost >= TCP_MIN_LOST * 2:
+                    eval_pct = float(tcp.get("loss_pct") or 0.0)
                     eval_r, eval_l, eval_scope = retrans, lost, "session"
 
             if eval_pct is not None and eval_pct >= TCP_ISSUE_WARN_PCT:
@@ -577,10 +588,11 @@ def _evaluate_findings(now, flows, alerts, hosts_by_ip, host_deep, rows):
                 dst_nm = top_f[3] if top_f else ""
                 dst_pt = top_f[4] if top_f else None
                 severe = eval_pct >= TCP_ISSUE_PUSH_PCT
+                lbl = "TCP retrans+loss" if TCP_INCLUDE_RETRANS else "TCP packet loss"
                 add_finding(
                     "ntop_tcp_loss", "critical" if severe else "warning", cip, hd.get("name", ""), hd.get("mac", ""),
-                    "Elevated TCP loss / retransmissions",
-                    f"{eval_pct}% TCP retrans+loss ({eval_r} retrans, {eval_l} lost, {eval_scope})" + (f" · top app {app_nm}" if app_nm else ""),
+                    "Elevated TCP packet loss",
+                    f"{eval_pct}% {lbl} ({eval_l} lost, {eval_r} retrans, {eval_scope})" + (f" · top app {app_nm}" if app_nm else ""),
                     app=app_nm, dst_ip=dst_ip, dst_name=dst_nm, dst_port=dst_pt,
                     push=severe, cooldown=6 * 3600,
                 )
