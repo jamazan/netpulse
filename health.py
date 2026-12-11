@@ -290,19 +290,21 @@ def score_row(r, m):
             reasons.append(f"offline for {fmt_dur(m['offline_for'])} (normally always on)")
             return 40, "attention", reasons
         return None, "offline", []
+    is_mob = bool(r.get("mobile"))
     fl = m["flaps_24h"]
-    if fl >= FLAP_THRESHOLD:
-        s -= 30
-        reasons.append(f"flapping: dropped {fl} times in 24h")
-    elif fl >= 3:
-        s -= 15
-        reasons.append(f"unstable: dropped {fl} times in 24h")
+    if not is_mob:
+        if fl >= FLAP_THRESHOLD:
+            s -= 30
+            reasons.append(f"flapping: dropped {fl} times in 24h")
+        elif fl >= 3:
+            s -= 15
+            reasons.append(f"unstable: dropped {fl} times in 24h")
     if m["always_on"] and m["uptime_7d"] is not None and m["uptime_7d"] < 0.99:
         s -= min(10, round((1 - m["uptime_7d"]) * 100))
         reasons.append(f"7-day uptime {m['uptime_7d'] * 100:.1f}%")
     if m["icmp"]:
         loss = m["loss_24h"]
-        if loss is not None:
+        if not is_mob and loss is not None:
             if loss >= 20:
                 s -= 30
                 reasons.append(f"{loss:.0f}% packet loss (24h)")
@@ -316,7 +318,7 @@ def score_row(r, m):
         if m["rtt_24h"] is not None and m["rtt_24h"] > rtt_warn:
             s -= 10
             reasons.append(f"slow responses (median {m['rtt_24h']:.0f} ms)")
-        if m["loss_now"] == 100:
+        if not is_mob and m["loss_now"] == 100:
             s -= 20
             reasons.append("connected but not answering ping right now")
     s = max(0, s)

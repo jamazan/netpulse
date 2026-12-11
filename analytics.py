@@ -285,13 +285,14 @@ def sle(rows):
     cl = [r for r in rows if r["kind"] != "deco"]
     ao = [r for r in cl if r["health"].get("always_on")]
     scored = [r for r in cl if r["online"] and r["health"]["score"] is not None]
+    stab = [r for r in scored if not r.get("mobile")]
     kinds = lambda r: {a["kind"] for a in r["health"].get("anomalies", [])}
-    lat = [r for r in scored if r["health"]["icmp"]]
+    lat = [r for r in scored if r["health"]["icmp"] and not r.get("mobile")]
     wl = [r for r in scored if "wired" not in (r.get("conn") or "").lower() and r.get("conn")]
     nodes = [r for r in rows if r["kind"] == "deco"]
     return {
         "connectivity": _ratio(sum(1 for r in ao if r["online"]), len(ao)),
-        "stability": _ratio(sum(1 for r in scored if r["health"]["flaps_24h"] < 3), len(scored)),
+        "stability": _ratio(sum(1 for r in stab if r["health"]["flaps_24h"] < 3), len(stab)),
         "latency": _ratio(sum(1 for r in lat if "latency" not in kinds(r) and (r["health"]["loss_24h"] or 0) < 5), len(lat)),
         "wifi": _ratio(sum(1 for r in wl if not (kinds(r) & {"roaming", "band", "downgrade"})), len(wl)),
         "mesh": _ratio(sum(1 for r in nodes if r["in_deco"] and (r.get("backhaul") or {}).get("status") != "weak"), len(nodes)),
