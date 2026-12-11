@@ -21,7 +21,7 @@ DEVICE_CACHE_TTL = 30
 # Tunable thresholds (overridable via env vars)
 TCP_ISSUE_WARN_PCT = float(os.environ.get("NTOP_TCP_WARN_PCT", "4.0"))
 TCP_ISSUE_PUSH_PCT = float(os.environ.get("NTOP_TCP_PUSH_PCT", "8.0"))
-TCP_MIN_PKTS = int(os.environ.get("NTOP_TCP_MIN_PKTS", "500"))
+TCP_MIN_PKTS = int(os.environ.get("NTOP_TCP_MIN_PKTS", "3000"))
 UNREACH_MIN = int(os.environ.get("NTOP_UNREACH_MIN", "15"))
 DNS_ERR_MIN = int(os.environ.get("NTOP_DNS_ERR_MIN", "15"))
 HTTP_5XX_MIN = int(os.environ.get("NTOP_HTTP_5XX_MIN", "5"))
@@ -534,6 +534,8 @@ def _evaluate_findings(now, flows, alerts, hosts_by_ip, host_deep, rows):
             tcp = hd.get("tcp") or {}
             pkts = int(tcp.get("packets_total") or 0)
             retrans = int(tcp.get("retransmissions") or 0)
+            retrans_rcvd = int(tcp.get("retrans_rcvd") or 0)
+            retrans_sent = int(tcp.get("retrans_sent") or 0)
             lost = int(tcp.get("lost") or 0)
             dns_err = int((hd.get("dns") or {}).get("error") or 0)
             http_5xx = int((hd.get("http") or {}).get("5xx") or 0)
@@ -541,28 +543,32 @@ def _evaluate_findings(now, flows, alerts, hosts_by_ip, host_deep, rows):
 
             prev = _prev_host.get(cip)
             # Only advance baseline every ~5 minutes so delta reflects a meaningful 5-min window
-            if prev and pkts >= prev[1] and (now - prev[0]) >= 30:
+            if prev and len(prev) >= 8 and pkts >= prev[1] and (now - prev[0]) >= 30:
                 dpkts = pkts - prev[1]
                 dretrans = max(0, retrans - prev[2])
                 dlost = max(0, lost - prev[3])
                 ddns = max(0, dns_err - prev[4])
                 d5xx = max(0, http_5xx - prev[5])
                 dunreach = max(0, unreach - prev[6])
+                dretrans_rcvd = max(0, retrans_rcvd - prev[7])
                 if (now - prev[0]) >= 300:
-                    _prev_host[cip] = (now, pkts, retrans, lost, dns_err, http_5xx, unreach)
+                    _prev_host[cip] = (now, pkts, retrans, lost, dns_err, http_5xx, unreach, retrans_rcvd)
             else:
-                _prev_host[cip] = (now, pkts, retrans, lost, dns_err, http_5xx, unreach)
-                dpkts, dretrans, dlost, ddns, d5xx, dunreach = 0, 0, 0, 0, 0, 0
+                _prev_host[cip] = (now, pkts, retrans, lost, dns_err, http_5xx, unreach, retrans_rcvd)
+                dpkts, dretrans, dlost, ddns, d5xx, dunreach, dretrans_rcvd = 0, 0, 0, 0, 0, 0, 0
 
-            # Rule 4: High TCP retrans + loss (require real bidirectional TCP traffic, ignoring firewall-blocked SYN-only IoT retries)
-            has_bidir_tcp = (hd.get("bytes_rcvd", 0) >= 500000) or (tcp.get("retrans_rcvd", 0) > 0) or (lost > 0)
+            # Rule 4: High TCP retrans + loss (require real bidirectional TCP volume and ignore outbound-only blocked SYN retries)
+            has_bidir_tcp = (hd.get("bytes_rcvd", 0) >= 500000) and ((retrans_rcvd + lost) > 0)
             eval_pct, eval_r, eval_l, eval_scope = None, 0, 0, ""
             if has_bidir_tcp and dpkts >= TCP_MIN_PKTS:
-                eval_pct = round(((dretrans + dlost) / dpkts) * 100.0, 2)
-                eval_r, eval_l, eval_scope = dretrans, dlost, "5m"
-            elif has_bidir_tcp and pkts >= max(TCP_MIN_PKTS * 4, 2500) and hd.get("active_flows", 0) > 0:
-                eval_pct = float(tcp.get("issue_pct") or 0.0)
-                eval_r, eval_l, eval_scope = retrans, lost, "session"
+                # Ignore outbound-only SYN-retry bursts (e.g. blocked telemetry/ad endpoints)
+                if (dretrans_rcvd + dlost) >= 25 or dretrans <= 4 * (dretrans_rcvd + dlost):
+                    eval_pct = round(((dretrans + dlost) / dpkts) * 100.0, 2)
+                    eval_r, eval_l, eval_scope = dretrans, dlost, "5m"
+            elif has_bidir_tcp and pkts >= max(TCP_MIN_PKTS * 4, 12000) and hd.get("active_flows", 0) > 0:
+                if (retrans_rcvd + lost) >= 50 and retrans_sent <= 4 * (retrans_rcvd + lost):
+                    eval_pct = float(tcp.get("issue_pct") or 0.0)
+                    eval_r, eval_l, eval_scope = retrans, lost, "session"
 
             if eval_pct is not None and eval_pct >= TCP_ISSUE_WARN_PCT:
                 top_f = host_top_app.get(cip)
