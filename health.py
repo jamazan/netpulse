@@ -75,6 +75,41 @@ def fmt_dur(sec):
     return f"{sec // 86400}d"
 
 
+def note_alive(macs, now=None):
+    if not macs or DB is None:
+        return
+    ts = now if now is not None else time.time()
+    uniq = sorted({m.lower() for m in macs if m})
+    if not uniq:
+        return
+    with L:
+        for mac in uniq:
+            DB.execute(
+                "UPDATE hstate SET alive_ts=CASE WHEN alive_ts IS NULL OR alive_ts<? THEN ? ELSE alive_ts END WHERE mac=?",
+                (ts, ts, mac),
+            )
+            DB.execute(
+                "UPDATE devices SET last_seen=CASE WHEN last_seen IS NULL OR last_seen<? THEN ? ELSE last_seen END WHERE mac=?",
+                (ts, ts, mac),
+            )
+        DB.commit()
+
+
+def note_alive_ips(ips, now=None):
+    if not ips or DB is None:
+        return
+    uniq = sorted({ip for ip in ips if ip})
+    if not uniq:
+        return
+    with L:
+        q = ",".join("?" * len(uniq))
+        macs = [r["mac"] for r in DB.execute(
+            f"SELECT mac FROM devices WHERE ip IN ({q}) AND COALESCE(retired,0)=0", uniq
+        )]
+    if macs:
+        note_alive(macs, now=now)
+
+
 # ---------------------------------------------------------------- state tracking
 def track_state():
     now = time.time()
@@ -256,6 +291,11 @@ def attach(rows):
     for r in rows:
         mac = r["mac"]
         h = hs.get(mac) or {}
+        if r.get("kind") != "deco" and not r.get("online"):
+            if h.get("online") == 1 or (h.get("alive_ts") and now - h["alive_ts"] < 180):
+                r["online"] = True
+                if "stale" in (r.get("flags") or []):
+                    r["flags"] = [fl for fl in r["flags"] if fl != "stale"]
         f = first.get(mac)
         tracked_days = (now - f) / DAY if f else None
         u24, u7 = uptime(mac, DAY), uptime(mac, 7 * DAY)
@@ -314,7 +354,10 @@ def score_row(r, m):
             elif loss >= 1:
                 s -= 5
                 reasons.append(f"{loss:.1f}% packet loss (24h)")
-        rtt_warn = 250 if (r.get("network") == "iot" or "2_4" in (r.get("conn") or "").lower()) else 100
+        _ip = r.get("ip") or ""
+        _iot_ip = _ip.startswith("10.0.0.") and _ip.rsplit(".", 1)[1].isdigit() and 81 <= int(_ip.rsplit(".", 1)[1]) <= 121
+        _iot_v = bool(re.search(r"wyze|tuya|espressif|ecobee|switchbot|shelly|govee|meross|lifx|signify|myq|dreo", r.get("vendor") or "", re.I))
+        rtt_warn = 250 if (r.get("network") == "iot" or "2_4" in (r.get("conn") or "").lower() or _iot_ip or _iot_v) else 100
         if m["rtt_24h"] is not None and m["rtt_24h"] > rtt_warn:
             s -= 10
             reasons.append(f"slow responses (median {m['rtt_24h']:.0f} ms)")

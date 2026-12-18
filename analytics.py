@@ -7,7 +7,7 @@
   * service levels (SLEs): connectivity, stability, latency, wifi, mesh
   * weekly digest delivered through Home Assistant
 """
-import os, re, time, statistics, threading
+import os, re, re, time, statistics, threading
 from collections import defaultdict, Counter
 import health
 
@@ -26,6 +26,30 @@ LATENCY_MIN_SAMPLES = int(os.environ.get("LATENCY_MIN_SAMPLES", "3"))          #
 ANOMALY_COOLDOWN = int(float(os.environ.get("ANOMALY_COOLDOWN_HOURS", "12")) * 3600)
 # networks whose SSID is 2.4 GHz only, so "stuck on 2.4" is expected there and never an anomaly
 BAND_LOCKED_NETWORKS = {"iot"}
+IOT_VENDOR_RE = re.compile(
+    r"(?:wyze|tuya|espressif|ecobee|switchbot|shelly|sonoff|govee|meross|tp-link|lifx|signify|philips|chamberlain|myq|ring|august|dreo|bambu|prusa)",
+    re.I,
+)
+
+
+def is_iot_device(r):
+    if (r.get("network") in BAND_LOCKED_NETWORKS) or ("2_4" in (r.get("conn") or "").lower()):
+        return True
+    ip = r.get("ip") or ""
+    if ip.startswith("10.0.0."):
+        try:
+            last = int(ip.rsplit(".", 1)[1])
+            if 81 <= last <= 121:
+                return True
+        except ValueError:
+            pass
+    v = (r.get("vendor") or "")
+    if v and IOT_VENDOR_RE.search(v):
+        # exclude Deco mesh nodes & routers
+        nm = " ".join(str(r.get(k) or "") for k in ("name", "label", "dhcp_name", "display")).lower()
+        if "deco" not in nm:
+            return True
+    return False
 DIGEST_DOW = int(os.environ.get("DIGEST_DOW", "6"))                   # Monday=0 ... Sunday=6
 DIGEST_HOUR = int(os.environ.get("DIGEST_HOUR", "9"))
 START = time.time()
@@ -252,7 +276,7 @@ def attach(rows):
             continue
         mac = r["mac"]
         an = []
-        is_iot = (r.get("network") in BAND_LOCKED_NETWORKS) or ("2_4" in (r.get("conn") or "").lower())
+        is_iot = is_iot_device(r)
         if r["kind"] != "deco" and r["online"]:
             an += detect(base.get(mac, {}), rec.get(mac, {}), is_iot=is_iot)
         rm = roam.get(mac)

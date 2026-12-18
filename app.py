@@ -18,6 +18,7 @@ HA_URL = os.environ.get("HA_URL", "").rstrip("/")
 HA_TOKEN = os.environ.get("HA_TOKEN", "")
 IFACE = os.environ.get("SCAN_IFACE", "eth0")
 SCAN_INTERVAL = int(os.environ.get("SCAN_INTERVAL", "300"))
+DECO_ENABLED = os.environ.get("DECO_ENABLED", "true").lower() in ("1", "true", "yes")
 DECO_INTERVAL = int(os.environ.get("DECO_INTERVAL", "60"))
 OPNSENSE_URLS = [u.strip().rstrip("/") for u in os.environ.get("OPNSENSE_URL", "").split(",") if u.strip()]
 OPNSENSE_KEY = os.environ.get("OPNSENSE_KEY", "")
@@ -170,7 +171,7 @@ def do_scan():
 
 
 def has_wifi():
-    return bool(HA_URL and HA_TOKEN)
+    return bool(DECO_ENABLED and HA_URL and HA_TOKEN)
 
 
 def has_dhcp():
@@ -308,6 +309,20 @@ def do_opnsense():
             db.execute("UPDATE devices SET vendor=? WHERE mac=? AND (vendor IS NULL OR vendor='' OR lower(vendor)='private')", (v, mac))
         db.commit()
         status["last_opnsense"] = now
+    try:
+        arp_data = _opn_get("/api/diagnostics/interface/getArp")
+        arp_rows = arp_data if isinstance(arp_data, list) else (arp_data.get("rows") or [])
+        arp_macs = []
+        for entry in arp_rows:
+            if entry.get("expired") or entry.get("permanent"):
+                continue
+            mac = norm_mac(entry.get("mac") or "")
+            if mac:
+                arp_macs.append(mac)
+        if arp_macs:
+            health.note_alive(arp_macs, now)
+    except Exception:
+        pass
 
 
 def loop(fn, key, interval, event=None):

@@ -805,6 +805,7 @@ def poll():
     # 6. Active local hosts summary
     hosts_by_ip = {}
     hosts_by_mac = {}
+    live_lan_ips = []
     try:
         h_rsp = _get(f"/lua/rest/v2/get/host/active.lua?ifid={ifid}&perPage=200") or {}
         for h in (h_rsp.get("data") or []):
@@ -814,6 +815,9 @@ def poll():
             mac = (h.get("mac") or "").lower()
             sc = _as_int((h.get("score") or {}).get("total"))
             nf = _as_int((h.get("num_flows") or {}).get("total"))
+            last_seen = _as_int(h.get("last_seen"))
+            if ip and config.is_lan_ip(ip) and nf > 0 and last_seen and (now - last_seen) < 180:
+                live_lan_ips.append(ip)
             by = h.get("bytes") or {}
             entry = {
                 "ip": ip,
@@ -831,6 +835,8 @@ def poll():
                 hosts_by_ip[ip] = entry
             if mac and mac != "00:00:00:00:00:00":
                 hosts_by_mac[mac] = entry
+        if live_lan_ips:
+            health.note_alive_ips(live_lan_ips, now)
     except Exception:
         pass
 
